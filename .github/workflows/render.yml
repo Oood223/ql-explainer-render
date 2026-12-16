@@ -1,0 +1,36 @@
+name: Render QL explainer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blender, ffmpeg, Python deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender ffmpeg xvfb
+          python3 -m pip install --break-system-packages edge-tts moviepy
+
+      - name: Render 3D scene (headless, 1800 frames)
+        run: xvfb-run -a blender -b -P generate_3d_scenes.py -s 1 -e 1800 -a
+
+      - name: Synthesize voiceover
+        run: python3 generate_voiceover.py
+
+      - name: Assemble final video
+        run: python3 assemble_final_video.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ql-explainer
+          path: |
+            render_ql_cutaway.mp4
+            voiceover.mp3
+            final_ql_explainer.mp4
