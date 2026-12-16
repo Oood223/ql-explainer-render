@@ -1,5 +1,6 @@
 import bpy
 import math
+import os
 
 FPS = 30
 DURATION_S = 60
@@ -19,8 +20,12 @@ def clean_scene():
 
 def configure_engine_and_output():
     scene = bpy.context.scene
-    available_engines = [e.identifier for e in bpy.types.RenderEngine.bl_rna.properties['engine'].enum_items]
-    scene.render.engine = 'BLENDER_EEVEE_NEXT' if 'BLENDER_EEVEE_NEXT' in available_engines else 'BLENDER_EEVEE'
+    for engine in ('BLENDER_EEVEE_NEXT', 'BLENDER_EEVEE', 'CYCLES'):
+        try:
+            scene.render.engine = engine
+            break
+        except TypeError:
+            continue
     scene.render.resolution_x = 1080
     scene.render.resolution_y = 1920
     scene.render.fps = FPS
@@ -31,7 +36,7 @@ def configure_engine_and_output():
     scene.render.ffmpeg.format = 'MPEG4'
     scene.render.ffmpeg.codec = 'H264'
     scene.render.ffmpeg.constant_rate_factor = 'HIGH'
-    scene.render.filepath = '//render_ql_cutaway.mp4'
+    scene.render.filepath = os.path.abspath('render_ql_cutaway.mp4')
 
     world = scene.world or bpy.data.worlds.new("DarkStudio")
     scene.world = world
