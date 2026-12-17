@@ -1,10 +1,50 @@
 import bpy
+import json
 import math
 import os
+import time
+import urllib.request
 
 FPS = 30
 DURATION_S = 60
 FRAMES = FPS * DURATION_S  # 1800
+
+_PROGRESS_LAST = [0.0]
+
+
+def _publish_progress(scene, *args):
+    """Post render progress as a GitHub commit status every ~10 seconds."""
+    now = time.time()
+    if now - _PROGRESS_LAST[0] < 10:
+        return
+    _PROGRESS_LAST[0] = now
+    token = os.environ.get('GITHUB_TOKEN')
+    repo = os.environ.get('GITHUB_REPOSITORY')
+    sha = os.environ.get('GITHUB_SHA')
+    if not (token and repo and sha):
+        return
+    context = os.environ.get('PROGRESS_CONTEXT', 'blender-render')
+    frame = scene.frame_current
+    total = int(os.environ.get('FRAME_END', FRAMES))
+    body = json.dumps({
+        'state': 'pending',
+        'context': context,
+        'description': f'rendering frame {frame}/{total}',
+    }).encode()
+    req = urllib.request.Request(
+        f'https://api.github.com/repos/{repo}/statuses/{sha}',
+        data=body,
+        headers={
+            'Authorization': f'Bearer {token}',
+            'Accept': 'application/vnd.github+json',
+            'Content-Type': 'application/json',
+        },
+        method='POST',
+    )
+    try:
+        urllib.request.urlopen(req, timeout=10).close()
+    except Exception:
+        pass
 
 
 def clean_scene():
@@ -29,14 +69,26 @@ def configure_engine_and_output():
     scene.render.resolution_x = 1080
     scene.render.resolution_y = 1920
     scene.render.fps = FPS
-    scene.frame_start = 1
-    scene.frame_end = FRAMES
+    scene.frame_start = int(os.environ.get('FRAME_START', 1))
+    scene.frame_end = int(os.environ.get('FRAME_END', FRAMES))
+
+    eevee = getattr(scene, 'eevee', None)
+    if eevee is not None:
+        if hasattr(eevee, 'taa_render_samples'):
+            eevee.taa_render_samples = 8
+        for attr in ('use_ssr', 'use_gtao', 'use_bloom', 'use_soft_shadows', 'use_motion_blur'):
+            if hasattr(eevee, attr):
+                try:
+                    setattr(eevee, attr, False)
+                except Exception:
+                    pass
+    scene.render.use_motion_blur = False
 
     scene.render.image_settings.file_format = 'FFMPEG'
     scene.render.ffmpeg.format = 'MPEG4'
     scene.render.ffmpeg.codec = 'H264'
     scene.render.ffmpeg.constant_rate_factor = 'HIGH'
-    scene.render.filepath = os.path.abspath('render_ql_cutaway.mp4')
+    scene.render.filepath = os.path.abspath(os.environ.get('RENDER_OUT', 'render_ql_cutaway.mp4'))
 
     world = scene.world or bpy.data.worlds.new("DarkStudio")
     scene.world = world
@@ -205,6 +257,7 @@ def main():
     mats = create_shaders()
     build_anatomy(mats)
     setup_camera_and_lights()
+    bpy.app.handlers.render_post.append(_publish_progress)
     print("Blender 3D scene built successfully.")
 
 
